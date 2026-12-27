@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#15242e">
+<title>Port map</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+@font-face{font-family:Overpass;font-weight:100 900;src:url(overpass.woff2) format('woff2')}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#15242e;color:#fff;font:17px/1.5 Overpass,system-ui,sans-serif}
+form{width:100%;max-width:340px;display:grid;gap:14px}
+img{width:96px;border-radius:22px}
+h1{margin:0;font-size:32px;line-height:1.1}
+label{font-weight:600}
+input,button{width:100%;min-height:52px;border-radius:12px;font:inherit;font-size:18px;padding:0 16px}
+input{border:2px solid #7f97a5;background:#fff;color:#15242e}
+button{border:0;background:#d6117e;color:#fff;font-weight:800}
+input:focus-visible,button:focus-visible{outline:3px solid #bfe3ef;outline-offset:2px}
+button:disabled{opacity:.6}
+p{margin:0;min-height:26px;color:#ffd9a8}
+</style>
+</head>
+<body>
+<form id="f" hidden>
+<img src="icon-192.png" alt="">
+<h1>Port map</h1>
+<label for="k">Passcode</label>
+<input id="k" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<button id="b">Open</button>
+<p id="m" role="status"></p>
+</form>
+<script>
+// The plan is encrypted. The passcode unlocks the private key in keys.json; that key opens content.bin.
+// The unlocked key is kept on this device in a form that can be used but not read out, so the passcode is asked for once.
+(()=>{
+const el=i=>document.getElementById(i),un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),S=crypto.subtle,CACHE='port-map-data';
+const db=(mode,fn)=>new Promise((ok,no)=>{const o=indexedDB.open('port-map',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{const t=o.result.transaction('k',mode),r=fn(t.objectStore('k'));t.oncomplete=()=>{o.result.close();ok(r.result)};t.onerror=()=>no(t.error)}});
+const getKey=()=>db('readonly',s=>s.get('key')).catch(()=>null),setKey=k=>db('readwrite',s=>k?s.put(k,'key'):s.delete('key')).catch(()=>{});
+const say=t=>{el('m').textContent=t};
+async function saved(url){try{const r=await(await caches.open(CACHE)).match(url);return r&&await r.arrayBuffer()}catch{return null}}
+async function live(url){const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw Error(r.status);const b=await r.clone().arrayBuffer();try{await(await caches.open(CACHE)).put(url,r)}catch{}return b}
+// Newest version if the network answers within 4 seconds, else the saved one
+async function newest(url){const old=await saved(url),net=live(url).catch(()=>null);
+  return old?(await Promise.race([net,new Promise(r=>setTimeout(r,4000))]))||old:net}
+async function unlock(code){const k=JSON.parse(new TextDecoder().decode(await newest('keys.json')));
+  const base=await S.importKey('raw',new TextEncoder().encode(code.trim().toLowerCase().replace(/[\s_-]+/g,'-')),'PBKDF2',false,['deriveKey']);
+  const wrap=await S.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(k.salt),iterations:k.iterations},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  const raw=await S.decrypt({name:'AES-GCM',iv:un(k.iv)},wrap,un(k.key));
+  return S.importKey('pkcs8',raw,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}
+async function open(priv,buf){const b=new Uint8Array(buf);
+  const aes=await S.importKey('raw',await S.decrypt('RSA-OAEP',priv,b.slice(0,384)),'AES-GCM',false,['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await S.decrypt({name:'AES-GCM',iv:b.slice(384,396)},aes,b.slice(396))))}
+async function photo(p){try{const b=await saved(p.file)||await Promise.race([live(p.file),new Promise(r=>setTimeout(r,8000))]);if(!b)return;
+  const k=await S.importKey('raw',un(p.key),'AES-GCM',false,['decrypt']);
+  return URL.createObjectURL(new Blob([await S.decrypt({name:'AES-GCM',iv:un(p.iv)},k,b)],{type:'image/jpeg'}))}catch{}}
+const same=(a,b)=>{a=new Uint8Array(a);b=new Uint8Array(b);return a.length===b.length&&a.every((x,i)=>x===b[i])};
+async function show(priv,buf){const c=await open(priv,buf);let h=c.html;
+  const urls=await Promise.all(c.photos.map(photo));
+  c.photos.forEach((p,i)=>{if(urls[i])h=h.split(JSON.stringify(p.path)).join(JSON.stringify(urls[i]))});
+  document.open();document.write(h);document.close();
+  let last=Date.now();
+  document.addEventListener('visibilitychange',async()=>{if(document.hidden||Date.now()-last<6e5)return;last=Date.now();
+    const n=await live('content.bin').catch(()=>null);if(n&&!same(n,buf))location.reload()});}
+async function start(){
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  try{navigator.storage?.persist?.()}catch{}
+  const key=await getKey();
+  if(key){const b=await newest('content.bin');if(b)try{return await show(key,b)}catch{await setKey(null);say('The passcode has changed. Enter the new one.')}else say('No connection and nothing saved yet.')}
+  el('f').hidden=false}
+el('f').addEventListener('submit',async e=>{e.preventDefault();el('b').disabled=true;say('Opening…');
+  let key;try{key=await unlock(el('k').value)}catch(x){say(x?.name==='OperationError'?'That passcode isn’t right.':'Couldn’t connect. Try again when you have signal.');el('b').disabled=false;return}
+  const b=await newest('content.bin');
+  try{await open(key,b);await setKey(key);await show(key,b)}catch{say('Couldn’t load the plan. Try again when you have signal.');el('b').disabled=false}});
+start()})();
+</script>
+</body>
+</html>
