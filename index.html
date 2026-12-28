@@ -71,8 +71,10 @@ async function refresh(priv){const buf=await(await get('content.bin',15000,{cach
   if(old&&same(old,buf))return false;
   const m=await list(priv,buf).catch(()=>{throw Error('locked')});await Promise.all([m.assets,...m.parts].map(p=>keep(p.file)));
   const a=JSON.parse(await part(m.assets));await Promise.all(a.photos.map(p=>keep(p.file).catch(()=>{})));
+  /* not worth waiting for */helpPics(a);
   await(await box()).put('content.bin',new Response(buf));await prune(m,a);return true}
-async function prune(m,a){const want=new Set([...m.parts,m.assets,...a.photos].map(p=>p.file)),pick=new Set(Object.values(mine()).flat());for(const p of a.later)if(pick.has(p.path))want.add(p.file);
+const helpPics=a=>{for(const p of a.later)if(p.base)keep(p.file).catch(()=>{})};
+async function prune(m,a){const want=new Set([...m.parts,m.assets,...a.photos].map(p=>p.file)),pick=new Set(Object.values(mine()).flat());for(const p of a.later)if(p.base||pick.has(p.path))want.add(p.file);
   const c=await box();for(const r of await c.keys()){const f=r.url.match(/\/(p\/[^/]+)$/)?.[1];if(f&&!want.has(f))await c.delete(r)}}
 async function picture(p){try{const b=await saved(p.file)||await(await get(p.file)).arrayBuffer();
   return URL.createObjectURL(new Blob([await plain(p,b)],{type:p.path.endsWith('.png')?'image/png':p.path.endsWith('.avif')?'image/avif':'image/jpeg'}))}catch{}}
@@ -80,6 +82,7 @@ async function show(priv){const m=await list(priv,await saved('content.bin')),a=
   const urls=await Promise.all(a.photos.map(picture));
   a.photos.forEach((p,i)=>{if(urls[i])h=h.split(JSON.stringify(p.path)).join(JSON.stringify(urls[i]))});
   // Port photos open when the page asks. They are saved only for the cruises chosen for offline use
+  helpPics(a);
   const map=new Map(a.later.map(p=>[p.path,p])),got=new Map;let on=navigator.onLine;
   window.photoURL=f=>{if(!got.has(f))got.set(f,map.has(f)?picture(map.get(f)).then(u=>{if(!u)got.delete(f);return u}):Promise.resolve());return got.get(f)};
   const tell=v=>{if(v!==on){on=v;dispatchEvent(new Event('port-map-offline'))}return v};
