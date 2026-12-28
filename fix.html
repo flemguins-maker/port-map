@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Port map</title>
+<style>body{margin:0;padding:24px;background:#15242e;color:#fff;font:16px/1.5 system-ui,sans-serif}h1{margin:0 0 12px;font-size:26px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace}a{display:block;margin:0 0 18px;padding:14px;border-radius:12px;background:#d6117e;color:#fff;text-align:center;font-weight:800;text-decoration:none}</style></head>
+<body><h1>Port map repair</h1><a id="go" href="./" hidden>Open</a><pre id="o"></pre>
+<script>
+// Reports what is saved on this device, then removes the saved copy of the app's shell so the next opening uses the live one. The key and the saved plan stay
+(async()=>{const say=(k,v)=>{document.getElementById('o').textContent+=k+': '+v+'\n'},T=async(k,f)=>{try{say(k,await f())}catch(e){say(k,'FAILED '+e.name+' '+e.message)}},S=crypto.subtle,un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const get=async u=>{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw Error(u.slice(0,14)+' '+r.status);return r.arrayBuffer()};let key,c,m;
+await T('browser',()=>(navigator.userAgent.match(/Android [\d.]+|Chrome\/[\d.]+/g)||[]).join(' ')+(matchMedia('(display-mode: standalone)').matches?' app':' tab'));
+await T('storage',async()=>{const e=await navigator.storage.estimate();return(e.usage/1e6).toFixed(1)+' of '+(e.quota/1e6).toFixed(0)+' MB, kept '+await navigator.storage.persisted()});
+await T('saved',async()=>(await caches.keys()).join(', ')||'nothing');
+await T('shell',async()=>{const l=[];for(const n of await caches.keys())if(n.includes('shell')){const r=await(await caches.open(n)).match('index.html');l.push(r?(await r.text()).includes('unreadable')?'new':'old':'no page')}return l.join(', ')||'none'});
+await T('key',()=>new Promise((ok,no)=>{const o=indexedDB.open('port-map',1);o.onupgradeneeded=()=>o.result.createObjectStore('k');o.onerror=()=>no(o.error);o.onsuccess=()=>{const r=o.result.transaction('k').objectStore('k').get('key');r.onsuccess=()=>{key=r.result;o.result.close();ok(key?'yes':'no')};r.onerror=()=>no(r.error)}}));
+await T('can save',async()=>{c=await caches.open('port-map-data');await c.put('test',new Response('x'.repeat(1e6)));const n=(await(await c.match('test')).text()).length;await c.delete('test');return n===1e6});
+await T('can unpack',async()=>new Response(new Blob([await new Response(new Blob(['hello']).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+const list=async buf=>{const b=new Uint8Array(buf),a=await S.importKey('raw',await S.decrypt('RSA-OAEP',key,b.slice(0,384)),'AES-GCM',false,['decrypt']);return JSON.parse(new TextDecoder().decode(await S.decrypt({name:'AES-GCM',iv:b.slice(384,396)},a,b.slice(396))))};
+const parts=async m=>{let miss=0,bad=0,gone=0;for(const p of[m.assets,...m.parts]){const r=await c.match(p.file);if(!r){miss++;await get(p.file).catch(()=>gone++);continue}try{await new Response(new Blob([await S.decrypt({name:'AES-GCM',iv:un(p.iv)},await S.importKey('raw',un(p.key),'AES-GCM',false,['decrypt']),await r.arrayBuffer())]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}catch{bad++}}return `${m.parts.length+1} parts, ${miss} missing, ${bad} damaged, ${gone} not on the site`};
+const old=await c?.match('content.bin').then(r=>r&&r.arrayBuffer()),live=await get('content.bin?x='+Date.now()).catch(e=>{say('live list','FAILED '+e.message)});
+say('list',(old?old.byteLength:'none')+' saved, '+(live?live.byteLength:'none')+' live');
+if(key){if(old)await T('saved plan',async()=>parts(await list(old)));if(live)await T('live plan',async()=>parts(await list(live)))}
+await T('repaired',async()=>{for(const r of await navigator.serviceWorker.getRegistrations())await r.unregister();for(const n of await caches.keys())if(n.includes('shell'))await caches.delete(n);await fetch('./',{cache:'reload'});await fetch('index.html',{cache:'reload'});return'yes'});
+const g=document.getElementById('go');g.href='./?r='+Date.now();g.hidden=false})();
+</script></body></html>

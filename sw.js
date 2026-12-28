@@ -1,6 +1,7 @@
+// ?v= gets round the host's ten-minute cache, which could otherwise put the last version's page in with this one.
 // Keeps the page's own files so it opens with no connection. The plan itself is saved by index.html.
-const V='port-map-shell-2d885e8736',F=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','overpass.woff2'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting())));
+const V='port-map-shell-933cc49e18',F=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','overpass.woff2'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>Promise.all(F.map(async u=>{const r=await fetch(u+'?v='+V,{cache:'reload'});if(!r.ok)throw Error(r.status);await c.put(u,r)}))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('port-map-shell-')&&n!==V).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||/\/(content\.bin|keys\.json|p\/[^/]+)$/.test(u.pathname))return;
   e.respondWith(caches.open(V).then(c=>c.match(e.request,{ignoreSearch:true})).then(r=>r||fetch(e.request)))});
