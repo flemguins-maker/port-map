@@ -20,6 +20,11 @@ label{font-weight:600}
 input,button{width:100%;min-height:52px;border-radius:12px;font:inherit;font-size:18px;padding:0 16px}
 input{border:2px solid #7f97a5;background:#fff;color:#15242e}
 button{border:0;background:#d6117e;color:#fff;font-weight:800}
+.pw{position:relative}
+.pw input{padding-right:56px}
+#eye{position:absolute;top:0;right:0;width:52px;padding:0;display:grid;place-items:center;background:none;color:#4d6573}
+#eye svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#eye[aria-pressed=false] .cut{display:none}
 input:focus-visible,button:focus-visible{outline:3px solid #bfe3ef;outline-offset:2px}
 button:disabled{opacity:.6}
 p{margin:0;min-height:26px;color:#ffd9a8}
@@ -30,7 +35,7 @@ p{margin:0;min-height:26px;color:#ffd9a8}
 <img src="icon-192.png" alt="">
 <h1>Port map</h1>
 <label for="k">Passcode</label>
-<input id="k" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+<div class="pw"><input id="k" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required><button id="eye" type="button" aria-label="Show passcode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 20 20 4"/></svg></button></div>
 <button id="b">Open</button>
 <p id="m" role="status"></p>
 </form>
@@ -68,7 +73,7 @@ async function refresh(priv){const buf=await(await get('content.bin',15000,{cach
   const a=JSON.parse(await part(m.assets));await Promise.all(a.photos.map(p=>keep(p.file).catch(()=>{})));
   await(await box()).put('content.bin',new Response(buf));await prune(m,a);return true}
 async function prune(m,a){const want=new Set([...m.parts,m.assets,...a.photos].map(p=>p.file)),pick=new Set(Object.values(mine()).flat());for(const p of a.later)if(pick.has(p.path))want.add(p.file);
-  const c=await box();for(const r of await c.keys()){const f=r.url.match(/p\/[^/]+$/)?.[0];if(f&&!want.has(f))await c.delete(r)}}
+  const c=await box();for(const r of await c.keys()){const f=r.url.match(/\/(p\/[^/]+)$/)?.[1];if(f&&!want.has(f))await c.delete(r)}}
 async function picture(p){try{const b=await saved(p.file)||await(await get(p.file)).arrayBuffer();
   return URL.createObjectURL(new Blob([await plain(p,b)],{type:p.path.endsWith('.png')?'image/png':p.path.endsWith('.avif')?'image/avif':'image/jpeg'}))}catch{}}
 async function show(priv){const m=await list(priv,await saved('content.bin')),a=JSON.parse(await part(m.assets));let h=(await Promise.all(m.parts.map(part))).join('');
@@ -98,6 +103,7 @@ async function start(){
     if(x.message==='locked'||x.name==='OperationError'){await setKey(null);await caches.delete(CACHE);say('The passcode has changed. Enter the new one.')}else say('No connection and nothing saved yet.')}
   else await caches.delete(CACHE).catch(()=>{});
   el('f').hidden=false}
+el('eye').onclick=()=>{const on=el('k').type==='password';el('k').type=on?'text':'password';el('eye').setAttribute('aria-pressed',on);el('eye').setAttribute('aria-label',on?'Hide passcode':'Show passcode');el('k').focus()};
 el('f').addEventListener('submit',async e=>{e.preventDefault();el('b').disabled=true;say('Opening…');
   let key;try{key=await unlock(el('k').value)}catch(x){say(x?.name==='OperationError'?'That passcode isn’t right.':'Couldn’t connect. Try again when you have signal.');el('b').disabled=false;return}
   try{await refresh(key);await setKey(key);await show(key)}catch{say('Couldn’t load the plan. Try again when you have signal.');el('b').disabled=false}});
