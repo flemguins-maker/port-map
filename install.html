@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#15242e">
+<title>Install Port map</title>
+<meta property="og:title" content="Port map">
+<meta property="og:description" content="Install the app on your phone or tablet">
+<meta property="og:image" content="https://flemguins-maker.github.io/port-map/icon-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Port map">
+<style>
+@font-face{font-family:Overpass;font-weight:100 900;src:url(overpass.woff2) format('woff2')}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:#15242e;color:#fff;font:17px/1.4 Overpass,system-ui,sans-serif}
+main{width:100%;max-width:360px;display:grid;gap:16px}
+main>img{width:96px;border-radius:22px}
+h1{margin:0;font-size:32px;line-height:1.1}
+.go{display:grid;place-items:center;width:100%;min-height:56px;border:0;border-radius:12px;background:#d6117e;color:#fff;font:800 18px Overpass,system-ui,sans-serif;text-decoration:none}
+.go:focus-visible,.lk:focus-visible{outline:3px solid #bfe3ef;outline-offset:2px}
+ol{margin:0;padding:0;list-style:none;display:grid;gap:10px;counter-reset:n}
+li{counter-increment:n;display:grid;grid-template-columns:32px minmax(0,1fr) 40px;align-items:center;gap:12px;min-height:64px;padding:10px 12px;border-radius:14px;background:#22394a}
+li::before{content:counter(n);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#fff;color:#15242e;font-weight:800;line-height:1;padding-top:3px}
+li svg{width:40px;height:40px;padding:7px;border-radius:10px;background:#15242e;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lk{color:#bfe3ef;min-height:44px;display:grid;align-items:center}
+.ok{display:grid;grid-template-columns:32px 1fr;gap:12px;align-items:center;margin:0;font-weight:700}
+.ok svg{width:32px;height:32px;fill:none;stroke:#8fdcae;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<main>
+<img src="icon-192.png" alt="">
+<h1>Port map</h1>
+<button class="go" id="go" hidden>Install</button>
+<div id="how" aria-live="polite"></div>
+<a class="lk" id="web" href="./">Open in the browser</a>
+</main>
+<script>
+// Android offers an install button of its own (beforeinstallprompt); iPhone and the rest need steps by hand
+(()=>{
+const el=i=>document.getElementById(i),U=navigator.userAgent,apple=/iPhone|iPad|iPod/.test(U)||/Macintosh/.test(U)&&navigator.maxTouchPoints>1,droid=/Android/.test(U);
+const S=d=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`,share=S('M12 15V3M8 6.500L12 2.500l4 4M7 10H5v11h14V10h-2'),dots=S('M12 5v.1M12 12v.1M12 19v.1'),add=S('M4 4h16v16H4zM12 8v8M8 12h8'),more=S('M5 12v.1M12 12v.1M19 12v.1'),tick=S('M4 12.500l5 5L20 6.500'),menu=S('M4 7h16M4 12h16M4 17h16'),phone=S('M7 2.500h10v19H7zM11 18.500h2'),nav=S('M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M15.500 8.500l-2 5-5 2 2-5z');
+const steps=l=>`<ol>${l.map(([t,i])=>`<li><span>${t}</span>${i}</li>`).join('')}</ol>`,b=t=>`<b>${t}</b>`;
+const inApp=/FBAN|FBAV|FB_IAB|Instagram|WhatsApp|Snapchat|; wv\)/.test(U)||apple&&!/Safari\//.test(U);
+const how=()=>{
+ if(inApp)return steps([[`Open this page in ${b(apple?'Safari':'Chrome')}`,nav]]);
+ if(apple){const other=/CriOS|FxiOS|EdgiOS/.test(U);return steps([[`Tap ${b('Share')}${other?', by the address':''}`,share],[`Tap ${b('Add to Home Screen')}. It may be under ${b('More')}`,add],[`Tap ${b('Add')}`,tick]])}
+ if(droid&&/SamsungBrowser/.test(U))return steps([['Tap the menu',menu],[`Tap ${b('Add page to')}, then ${b('Home screen')}`,add],[`Tap ${b('Add')}`,tick]]);
+ if(droid)return steps([['Tap the browser menu',dots],[`Tap ${b('Add to Home screen')} or ${b('Install')}`,add],[`Tap ${b('Install')}`,tick]]);
+ return steps([['Open this page on your phone or tablet',phone]])};
+const done=()=>{el('go').hidden=true;el('web').hidden=true;el('how').innerHTML=`<p class="ok">${tick}<span>Installed. Open it from your home screen.</span></p>`};
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone){location.replace('./');return}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+let ask=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;el('go').hidden=false;el('how').innerHTML=''});
+addEventListener('appinstalled',done);
+el('go').onclick=async()=>{if(!ask)return;ask.prompt();const r=await ask.userChoice;ask=null;/* it can be asked once; after a no, show the steps */if(r.outcome==='accepted')done();else{el('go').hidden=true;el('how').innerHTML=how()}};
+// give Android a moment to offer the button before showing steps
+setTimeout(()=>{if(!ask&&!el('how').innerHTML)el('how').innerHTML=how()},droid&&!inApp?2500:0);
+})();
+</script>
+</body>
+</html>
