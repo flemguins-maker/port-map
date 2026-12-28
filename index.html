@@ -51,34 +51,42 @@ const say=t=>{el('m').textContent=t};
 const box=()=>caches.open(CACHE),saved=async u=>{try{const r=await(await box()).match(u);return r&&await r.arrayBuffer()}catch{return null}};
 async function get(u,ms=20000,o={}){const r=await fetch(u,{...o,signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error(r.status);return r}
 // Every file under p/ has a fixed name and never changes, so one already on the device is never fetched again
-async function keep(u){const c=await box();if(!await c.match(u))await c.put(u,await get(u))}
+async function keep(u){const c=await box();if(!await c.match(u))await c.put(u,await get(u,60000))}
 const same=(a,b)=>{a=new Uint8Array(a);b=new Uint8Array(b);return a.length===b.length&&a.every((x,i)=>x===b[i])};
-async function unlock(code){const k=await(await get('keys.json',9000,{cache:'no-store'})).json();
+const lockFile=async()=>(await get('keys.json',9000,{cache:'no-store'})).text(),noteLock=async t=>{try{await(await box()).put('keys.json',new Response(t))}catch{}};
+async function unlock(code){const T=await lockFile(),k=JSON.parse(T);
   const base=await S.importKey('raw',new TextEncoder().encode(code.trim().toLowerCase().replace(/[\s_-]+/g,'-')),'PBKDF2',false,['deriveKey']);
   const wrap=await S.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(k.salt),iterations:k.iterations},base,{name:'AES-GCM',length:256},false,['decrypt']);
   const raw=await S.decrypt({name:'AES-GCM',iv:un(k.iv)},wrap,un(k.key));
-  return S.importKey('pkcs8',raw,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}
+  await noteLock(T);return S.importKey('pkcs8',raw,{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt'])}
 const plain=async(p,b)=>S.decrypt({name:'AES-GCM',iv:un(p.iv)},await S.importKey('raw',un(p.key),'AES-GCM',false,['decrypt']),b);
 const text=b=>new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
 // content.bin lists the parts of the page, each a file of its own. An update brings this list and only the parts that changed
 async function list(priv,buf){const b=new Uint8Array(buf);
   const aes=await S.importKey('raw',await S.decrypt('RSA-OAEP',priv,b.slice(0,384)),'AES-GCM',false,['decrypt']);
   return JSON.parse(new TextDecoder().decode(await S.decrypt({name:'AES-GCM',iv:b.slice(384,396)},aes,b.slice(396))))}
-const part=async p=>text(await plain(p,await saved(p.file)));
+// A part that is missing or damaged on the device is fetched again, and used even if there is no room to save it
+const part=async p=>{const b=await saved(p.file);if(b)try{return await text(await plain(p,b))}catch{}
+  const n=await(await get(p.file,60000)).arrayBuffer(),s=await text(await plain(p,n));try{await(await box()).put(p.file,new Response(n))}catch{}return s};
 const mine=()=>{try{return JSON.parse(localStorage.getItem('port-map-offline'))||{}}catch{return{}}};
 // Fetch the list; if it is new, the parts it needs, and only then switch to it. True if anything changed
-async function refresh(priv){const buf=await(await get('content.bin',15000,{cache:'no-cache'})).arrayBuffer(),old=await saved('content.bin');
-  if(old&&same(old,buf))return false;
-  const m=await list(priv,buf).catch(()=>{throw Error('locked')});await Promise.all([m.assets,...m.parts].map(p=>keep(p.file)));
+// One at a time, across every window of the app: two at once could each clear away what the other had just saved
+const refresh=(priv,mend)=>navigator.locks?navigator.locks.request('port-map',()=>renew(priv,mend)):renew(priv,mend);
+// The passcode has changed only if keys.json has. Anything else that can't be read is a bad download, and costs nobody what they have saved
+const locked=async()=>{const old=await saved('keys.json');if(!old)return false;const t=await lockFile();return JSON.parse(t).key!==JSON.parse(new TextDecoder().decode(old)).key};
+async function renew(priv,mend){const buf=await(await get('content.bin',15000,{cache:'no-cache'})).arrayBuffer(),old=await saved('content.bin');
+  if(old&&same(old,buf)&&!mend){if(!await saved('keys.json'))await noteLock(await lockFile());return false}
+  const m=await list(priv,buf).catch(async()=>{throw Error(await locked()?'locked':'unreadable')});await Promise.all([m.assets,...m.parts].map(p=>keep(p.file)));
   const a=JSON.parse(await part(m.assets));await Promise.all(a.photos.map(p=>keep(p.file).catch(()=>{})));
   /* not worth waiting for */helpPics(a);
   await(await box()).put('content.bin',new Response(buf));await prune(m,a);return true}
 const helpPics=a=>{for(const p of a.later)if(p.base)keep(p.file).catch(()=>{})};
 async function prune(m,a){const want=new Set([...m.parts,m.assets,...a.photos].map(p=>p.file)),pick=new Set(Object.values(mine()).flat());for(const p of a.later)if(p.base||pick.has(p.path))want.add(p.file);
   const c=await box();for(const r of await c.keys()){const f=r.url.match(/\/(p\/[^/]+)$/)?.[1];if(f&&!want.has(f))await c.delete(r)}}
-async function picture(p){try{const b=await saved(p.file)||await(await get(p.file)).arrayBuffer();
-  return URL.createObjectURL(new Blob([await plain(p,b)],{type:p.path.endsWith('.png')?'image/png':p.path.endsWith('.avif')?'image/avif':'image/jpeg'}))}catch{}}
-async function show(priv){const m=await list(priv,await saved('content.bin')),a=JSON.parse(await part(m.assets));let h=(await Promise.all(m.parts.map(part))).join('');
+async function picture(p){try{let b=await saved(p.file),d=b&&await plain(p,b).catch(()=>null);if(!d){d=await plain(p,await(await get(p.file)).arrayBuffer());if(b)await(await box()).delete(p.file).then(()=>keep(p.file)).catch(()=>{})}
+  return URL.createObjectURL(new Blob([d],{type:p.path.endsWith('.png')?'image/png':p.path.endsWith('.avif')?'image/avif':'image/jpeg'}))}catch{}}
+const show=priv=>draw(priv).catch(async x=>{let y=x;await refresh(priv,true).catch(e=>{if(e.message==='locked')throw e;y=e});return draw(priv).catch(()=>{throw y})});
+async function draw(priv){const m=await list(priv,await saved('content.bin')||await(await get('content.bin',15000,{cache:'no-cache'})).arrayBuffer()),a=JSON.parse(await part(m.assets));let h=(await Promise.all(m.parts.map(part))).join('');
   const urls=await Promise.all(a.photos.map(picture));
   a.photos.forEach((p,i)=>{if(urls[i])h=h.split(JSON.stringify(p.path)).join(JSON.stringify(urls[i]))});
   // Port photos open when the page asks. They are saved only for the cruises chosen for offline use
@@ -101,18 +109,17 @@ async function show(priv){const m=await list(priv,await saved('content.bin')),a=
   // The phone's own online signal comes before the connection works, and is silent when the wifi has no internet behind it. So ask the site itself while the app is on screen: often when offline, now and then when online
   let t2=0;const beat=async()=>{clearTimeout(t2);if(!document.hidden){if(Date.now()-last>6e5&&!ready)await look();else if(on)await offline.check();else if(await reach())ready?tell(true):await look()}t2=setTimeout(beat,on?3e4:5e3)};
   addEventListener('online',beat);addEventListener('offline',()=>{tell(false);clearTimeout(t2);t2=setTimeout(beat,5e3)});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ready)beat()});look();t2=setTimeout(beat,5e3)}
+const why=x=>x.name==='QuotaExceededError'?'This device is out of storage space.':!navigator.onLine||/^(TypeError|TimeoutError|AbortError)$/.test(x.name)?'Couldn’t connect. Try again when you have signal.':`Couldn’t open the plan (${x.name} ${x.message}).`;
 async function start(){
   if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{navigator.storage?.persist?.()}catch{}
   const key=await getKey();
-  if(key)try{if(!await saved('content.bin'))await refresh(key);return await show(key)}catch(x){
-    if(x.message==='locked'||x.name==='OperationError'){await setKey(null);await caches.delete(CACHE);say('The passcode has changed. Enter the new one.')}else say('No connection and nothing saved yet.')}
-  else await caches.delete(CACHE).catch(()=>{});
+  if(key)try{return await show(key)}catch(x){if(x.message==='locked'){await setKey(null);await caches.delete(CACHE);say('The passcode has changed. Enter the new one.')}else say(why(x))}
   el('f').hidden=false}
 el('eye').onclick=()=>{const on=el('k').type==='password';el('k').type=on?'text':'password';el('eye').setAttribute('aria-pressed',on);el('eye').setAttribute('aria-label',on?'Hide passcode':'Show passcode');el('k').focus()};
 el('f').addEventListener('submit',async e=>{e.preventDefault();el('b').disabled=true;say('Opening…');
   let key;try{key=await unlock(el('k').value)}catch(x){say(x?.name==='OperationError'?'That passcode isn’t right.':'Couldn’t connect. Try again when you have signal.');el('b').disabled=false;return}
-  try{await refresh(key);await setKey(key);await show(key)}catch{say('Couldn’t load the plan. Try again when you have signal.');el('b').disabled=false}});
+  await setKey(key);try{await refresh(key).catch(()=>{});await show(key)}catch(x){say(why(x));el('b').disabled=false}});
 start()})();
 </script>
 </body>
