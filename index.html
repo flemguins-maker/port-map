@@ -4,36 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#15242e">
-<title>Port map</title>
+<meta name="theme-color" content="#2a1822">
+<title>Tripfellow</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="tripfellow-192.png">
+<link rel="apple-touch-icon" href="tripfellow-192.png">
 <style>
 @font-face{font-family:Overpass;font-weight:100 900;src:url(overpass.woff2) format('woff2')}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#15242e;color:#fff;font:17px/1.5 Overpass,system-ui,sans-serif}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#ffdf9e;color:#2a1822;font:17px/1.5 Overpass,system-ui,sans-serif}
 form{width:100%;max-width:340px;display:grid;gap:14px}
 img{width:96px;border-radius:22px}
 h1{margin:0;font-size:32px;line-height:1.1}
 label{font-weight:600}
 input,button{width:100%;min-height:52px;border-radius:12px;font:inherit;font-size:18px;padding:0 16px}
-input{border:2px solid #7f97a5;background:#fff;color:#15242e}
-button{border:0;background:#d6117e;color:#fff;font-weight:800}
+input{border:2px solid #8a6f79;background:#fff;color:#2a1822}
+button{border:0;background:#d3202b;color:#fff;font-weight:800}
 .pw{position:relative}
 .pw input{padding-right:56px}
 #eye{position:absolute;top:0;right:0;width:52px;padding:0;display:grid;place-items:center;background:none;color:#4d6573}
 #eye svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #eye[aria-pressed=false] .cut{display:none}
-input:focus-visible,button:focus-visible{outline:3px solid #bfe3ef;outline-offset:2px}
+input:focus-visible,button:focus-visible{outline:3px solid #2a1822;outline-offset:2px}
 button:disabled{opacity:.6}
-p{margin:0;min-height:26px;color:#ffd9a8}
+p{margin:0;min-height:26px;color:#8f1119}
 </style>
 </head>
 <body>
 <form id="f" hidden>
-<img src="icon-192.png" alt="">
-<h1>Port map</h1>
+<img src="tripfellow-192.png" alt="">
+<h1>Tripfellow</h1>
 <label for="k">Passcode</label>
 <div class="pw"><input id="k" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required><button id="eye" type="button" aria-label="Show passcode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="cut" d="M4 20 20 4"/></svg></button></div>
 <button id="b">Open</button>

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Port map</title>
-<style>body{margin:0;padding:24px;background:#15242e;color:#fff;font:16px/1.5 system-ui,sans-serif}h1{margin:0 0 12px;font-size:26px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace}a{display:block;margin:0 0 18px;padding:14px;border-radius:12px;background:#d6117e;color:#fff;text-align:center;font-weight:800;text-decoration:none}</style></head>
-<body><h1>Port map repair</h1><a id="go" href="./" hidden>Open</a><pre id="o"></pre>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Tripfellow</title>
+<style>body{margin:0;padding:24px;background:#ffdf9e;color:#2a1822;font:16px/1.5 system-ui,sans-serif}h1{margin:0 0 12px;font-size:26px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace}a{display:block;margin:0 0 18px;padding:14px;border-radius:12px;background:#d6117e;color:#fff;text-align:center;font-weight:800;text-decoration:none}</style></head>
+<body><h1>Tripfellow repair</h1><a id="go" href="./" hidden>Open</a><pre id="o"></pre>
 <script>
 // Reports what is saved on this device, then removes the saved copy of the app's shell so the next opening uses the live one. The key and the saved plan stay
 (async()=>{const say=(k,v)=>{document.getElementById('o').textContent+=k+': '+v+'\n'},T=async(k,f)=>{try{say(k,await f())}catch(e){say(k,'FAILED '+e.name+' '+e.message)}},S=crypto.subtle,un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
