@@ -190,7 +190,9 @@ const part=async p=>{const b=await saved(p.file);if(b)try{return await text(awai
 const mine=()=>{try{return JSON.parse(localStorage.getItem('port-map-offline'))||{}}catch{return{}}};
 // Fetch the list; if it is new, the parts it needs, and only then switch to it. True if anything changed
 // One at a time, across every window of the app: two at once could each clear away what the other had just saved
-const refresh=(priv,mend)=>navigator.locks?navigator.locks.request('port-map',()=>renew(priv,mend)):renew(priv,mend);
+const lock=f=>navigator.locks?navigator.locks.request('port-map',f):f(),refresh=(priv,mend)=>lock(()=>renew(priv,mend));
+// The page has Casey say it: busy, done, stop or fresh
+const casey=k=>dispatchEvent(new CustomEvent('casey',{detail:k}));
 // The passcode has changed only if keys.json has. Anything else that can't be read is a bad download, and costs nobody what they have saved
 const locked=async()=>{const old=await saved('keys.json');if(!old)return false;const t=await lockFile();return JSON.parse(t).key!==JSON.parse(new TextDecoder().decode(old)).key};
 async function renew(priv,mend){const buf=await(await get('content.bin',15000,{cache:'no-cache'})).arrayBuffer(),old=await saved('content.bin');
@@ -198,18 +200,24 @@ async function renew(priv,mend){const buf=await(await get('content.bin',15000,{c
   const m=await list(priv,buf).catch(async()=>{throw Error(await locked()?'locked':'unreadable')});await Promise.all([m.assets,...m.parts].map(p=>keep(p.file)));
   const a=JSON.parse(await part(m.assets));await Promise.all(a.photos.map(p=>keep(p.file).catch(()=>{})));
   /* not worth waiting for */helpPics(a);
-  await(await box()).put('content.bin',new Response(buf));await prune(m,a);return true}
+  // Saved trips come up to date with it, before the switch, so they are never left half there. If the connection drops, the last version stays
+  if(old&&!mend){const pick=new Set(Object.values(mine()).flat()),c=await box(),q=[];for(const p of a.later)if(pick.has(p.path)&&!await c.match(p.file))q.push(p.file);
+    if(q.length){casey('busy');const work=async()=>{for(let f;f=q.shift();)await keep(f).catch(()=>keep(f))};try{await Promise.all([work(),work(),work(),work()]);casey('done')}catch(x){casey('stop');if(/^(TypeError|TimeoutError|AbortError)$/.test(x.name))throw x}}}
+  await(await box()).put('content.bin',new Response(buf));/* the page on screen may still need the last version's files, so they go when the new one opens */try{localStorage.setItem('port-map-tidy','1')}catch{}return true}
+const taking=new Set;
 const helpPics=a=>{for(const p of a.later)if(p.base)keep(p.file).catch(()=>{})};
-async function prune(m,a){const want=new Set([...m.parts,m.assets,...a.photos].map(p=>p.file)),pick=new Set(Object.values(mine()).flat());for(const p of a.later)if(p.base||pick.has(p.path))want.add(p.file);
+async function prune(m,a){const want=new Set([...m.parts,m.assets,...a.photos].map(p=>p.file)),pick=new Set(Object.values(mine()).flat());for(const p of a.later)if(p.base||pick.has(p.path)||taking.has(p.file))want.add(p.file);
   const c=await box();for(const r of await c.keys()){const f=r.url.match(/\/(p\/[^/]+)$/)?.[1];if(f&&!want.has(f))await c.delete(r)}}
 async function picture(p){try{let b=await saved(p.file),d=b&&await plain(p,b).catch(()=>null);if(!d){d=await plain(p,await(await get(p.file)).arrayBuffer());if(b)await(await box()).delete(p.file).then(()=>keep(p.file)).catch(()=>{})}
   return URL.createObjectURL(new Blob([d],{type:p.path.endsWith('.png')?'image/png':p.path.endsWith('.avif')?'image/avif':'image/jpeg'}))}catch{}}
 const show=priv=>draw(priv).catch(async x=>{let y=x;await refresh(priv,true).catch(e=>{if(e.message==='locked')throw e;y=e});return draw(priv).catch(()=>{throw y})});
-async function draw(priv){const m=await list(priv,await saved('content.bin')||await(await get('content.bin',15000,{cache:'no-cache'})).arrayBuffer()),a=JSON.parse(await part(m.assets));let h=(await Promise.all(m.parts.map(part))).join('');
+async function draw(priv){const buf=await saved('content.bin')||await(await get('content.bin',15000,{cache:'no-cache'})).arrayBuffer(),m=await list(priv,buf),a=JSON.parse(await part(m.assets));let h=(await Promise.all(m.parts.map(part))).join('');
   const urls=await Promise.all(a.photos.map(picture));
   a.photos.forEach((p,i)=>{if(urls[i])h=h.split(JSON.stringify(p.path)).join(JSON.stringify(urls[i]))});
   // Port photos open when the page asks. They are saved only for the cruises chosen for offline use
   helpPics(a);
+  // Files no longer needed go, unless a newer version has arrived meanwhile: this one doesn't know what that needs
+  const tidy=()=>lock(async()=>{const b=await saved('content.bin');if(b&&!same(b,buf))return;await prune(m,a);localStorage.removeItem('port-map-tidy')}).catch(()=>{});try{if(localStorage.getItem('port-map-tidy'))tidy()}catch{}
   const map=new Map(a.later.map(p=>[p.path,p])),got=new Map;let on=navigator.onLine;
   window.photoURL=f=>{if(!got.has(f))got.set(f,map.has(f)?picture(map.get(f)).then(u=>{if(!u)got.delete(f);return u}):Promise.resolve());return got.get(f)};
   const tell=v=>{if(v!==on){on=v;dispatchEvent(new Event('port-map-offline'))}return v};
@@ -217,15 +225,14 @@ async function draw(priv){const m=await list(priv,await saved('content.bin')||aw
   window.offline={get online(){return on},has:id=>id in mine(),chosen:()=>Object.keys(mine()),
     check:async()=>tell(await reach()),
     // want: {cruise: its photos}. Fetches what is missing, then drops what is no longer chosen
-    save:async(want,step=()=>{})=>{const c=await box(),q=[],k=mine();/* taking trips off works with no connection */if(on||Object.keys(want).some(x=>!(x in k)))for(const f of new Set(Object.values(want).flat())){const p=map.get(f);if(p&&!await c.match(p.file))q.push(p.file)}
-      const n=q.length;let d=0;const work=async()=>{for(let f;f=q.shift();){await keep(f).catch(()=>keep(f));step(++d/n)}};await Promise.all([work(),work(),work(),work()]);
-      localStorage.setItem('port-map-offline',JSON.stringify(want));await prune(m,a)}};
+    save:async(want,step=()=>{})=>{const all=Object.values(want).flat().map(f=>map.get(f)?.file).filter(Boolean);for(const f of all)taking.add(f);try{const c=await box(),q=[],k=mine();/* taking trips off works with no connection */if(on||Object.keys(want).some(x=>!(x in k)))for(const f of new Set(Object.values(want).flat())){const p=map.get(f);if(p&&!await c.match(p.file))q.push(p.file)}
+      const n=q.length;let d=0;if(n)step(0);const work=async()=>{for(let f;f=q.shift();){await keep(f).catch(()=>keep(f));step(++d/n)}};await Promise.all([work(),work(),work(),work()]);
+      localStorage.setItem('port-map-offline',JSON.stringify(want))}finally{for(const f of all)taking.delete(f)}tidy()}};
   /* taking over holds everything up for a moment, so the logo plays out first */await splash.played;
   document.open();document.write(h);document.close();
-  // Look for updates now, on coming back after ten minutes, and when a connection returns. A new version shows at once if the page is untouched, else on the next return
-  let last=0,used=false,ready=false;const look=async()=>{last=Date.now();try{if(await refresh(priv)){ready=true;if(!used)location.reload()}tell(true)}catch(x){if(x.message==='locked'){await setKey(null);location.reload()}else tell(false)}};
-  for(const k of['pointerdown','keydown','wheel'])addEventListener(k,()=>{used=true},{capture:true,once:true,passive:true});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){used=false;return}if(ready)location.reload();else if(Date.now()-last>6e5)look()});
+  // Look for updates now, on coming back after ten minutes, and when a connection returns. Casey then offers the new version; it also shows the next time the app is opened
+  let last=0,ready=false;const look=async()=>{last=Date.now();try{if(await refresh(priv)){ready=true;casey('fresh')}tell(true)}catch(x){if(x.message==='locked'){await setKey(null);location.reload()}else tell(false)}};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(ready)casey('fresh');else if(Date.now()-last>6e5)look()});
   // The phone's own online signal comes before the connection works, and is silent when the wifi has no internet behind it. So ask the site itself while the app is on screen: often when offline, now and then when online
   let t2=0;const beat=async()=>{clearTimeout(t2);if(!document.hidden){if(Date.now()-last>6e5&&!ready)await look();else if(on)await offline.check();else if(await reach())ready?tell(true):await look()}t2=setTimeout(beat,on?3e4:5e3)};
   addEventListener('online',beat);addEventListener('offline',()=>{tell(false);clearTimeout(t2);t2=setTimeout(beat,5e3)});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ready)beat()});look();t2=setTimeout(beat,5e3)}
