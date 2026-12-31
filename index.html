@@ -216,7 +216,7 @@ async function draw(priv){const m=await list(priv,await saved('content.bin')||aw
   window.offline={get online(){return on},has:id=>id in mine(),chosen:()=>Object.keys(mine()),
     check:async()=>tell(await reach()),
     // want: {cruise: its photos}. Fetches what is missing, then drops what is no longer chosen
-    save:async(want,step=()=>{})=>{const c=await box(),q=[];for(const f of new Set(Object.values(want).flat())){const p=map.get(f);if(p&&!await c.match(p.file))q.push(p.file)}
+    save:async(want,step=()=>{})=>{const c=await box(),q=[],k=mine();/* taking trips off works with no connection */if(on||Object.keys(want).some(x=>!(x in k)))for(const f of new Set(Object.values(want).flat())){const p=map.get(f);if(p&&!await c.match(p.file))q.push(p.file)}
       const n=q.length;let d=0;const work=async()=>{for(let f;f=q.shift();){await keep(f).catch(()=>keep(f));step(++d/n)}};await Promise.all([work(),work(),work(),work()]);
       localStorage.setItem('port-map-offline',JSON.stringify(want));await prune(m,a)}};
   /* taking over holds everything up for a moment, so the logo plays out first */await splash.played;
