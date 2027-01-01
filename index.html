@@ -233,10 +233,13 @@ async function draw(priv){const buf=await saved('content.bin')||await(await get(
     save:async(want,step=()=>{})=>{const all=Object.values(want).flat().map(f=>map.get(f)?.file).filter(Boolean);for(const f of all)taking.add(f);try{const c=await box(),q=[],k=mine();/* taking trips off works with no connection */if(on||Object.keys(want).some(x=>!(x in k)))for(const f of new Set(Object.values(want).flat())){const p=map.get(f);if(p&&!await c.match(p.file))q.push(p.file)}
       const n=q.length;let d=0;if(n)step(0);const work=async()=>{for(let f;f=q.shift();){await keep(f).catch(()=>keep(f));step(++d/n)}};await Promise.all([work(),work(),work(),work()]);
       localStorage.setItem('port-map-offline',JSON.stringify(want))}finally{for(const f of all)taking.delete(f)}tidy()}};
+  // For the Version page. 'fresh' if what is saved is no longer what is on screen, whichever window fetched it
+  let last=0,ready=false;const newer=async()=>{const b=await saved('content.bin');return !!b&&!same(b,buf)};
+  window.appVersion={at:m.at,get ready(){return ready},check:async()=>{if(!ready){if(!tell(await reach()))return'none';last=Date.now();try{await refresh(priv)}catch(x){if(x.message==='locked'){await setKey(null);location.reload()}return await reach()?'fail':'none'}ready=await newer()}return ready?'fresh':'same'}};
   /* taking over holds everything up for a moment, so the logo plays out first */await splash.played;
   document.open();document.write(h);document.close();
   // Look for updates now, on coming back after ten minutes, and when a connection returns. Casey then offers the new version; it also shows the next time the app is opened
-  let last=0,ready=false;const look=async()=>{last=Date.now();try{if(await refresh(priv)){ready=true;casey('fresh')}tell(true)}catch(x){if(x.message==='locked'){await setKey(null);location.reload()}else tell(false)}};
+  const look=async()=>{last=Date.now();try{if(await refresh(priv)){ready=true;casey('fresh')}tell(true)}catch(x){if(x.message==='locked'){await setKey(null);location.reload()}else tell(false)}};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(ready)casey('fresh');else if(Date.now()-last>6e5)look()});
   // The phone's own online signal comes before the connection works, and is silent when the wifi has no internet behind it. So ask the site itself while the app is on screen: often when offline, now and then when online
   let t2=0;const beat=async()=>{clearTimeout(t2);if(!document.hidden){if(Date.now()-last>6e5&&!ready)await look();else if(on)await offline.check();else if(await reach())ready?tell(true):await look()}t2=setTimeout(beat,on?3e4:5e3)};
